@@ -1,4 +1,4 @@
-name: Build AODOriginal DEB
+name: Build WQPoster IPA
 
 on:
   push:
@@ -6,61 +6,43 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-13
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ldid and dpkg
-        run: brew install ldid dpkg
-
-      - name: Unzip AODOriginal project
+      - name: Unzip WQPoster project
         run: |
           unzip -o "*.zip" -d extracted
-          if [ -d "extracted/AlwaysOnDisplayOriginal" ]; then
-            cp -R extracted/AlwaysOnDisplayOriginal/* .
+          if [ -d "extracted/WQPoster" ]; then
+            cp -R extracted/WQPoster/* .
           else
             cp -R extracted/* .
           fi
 
-      - name: Setup Theos and SDK
+      - name: Generate Xcode project and Build IPA
         run: |
-          GH="https://github.com"
-          git clone --recursive "$GH/theos/theos.git" "$HOME/theos"
-          git clone --depth 1 "$GH/theos/sdks.git" "$HOME/sdks"
-          mkdir -p "$HOME/theos/sdks"
-          cp -R "$HOME/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+          brew install xcodegen ldid
+          xcodegen generate
+          xcodebuild -project WQPoster.xcodeproj \
+            -scheme WQPoster \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_data \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Build Rootless DEB package
-        run: |
-          export THEOS="$HOME/theos"
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$THEOS/bin:$PATH"
-          SDK_PATH="$HOME/theos/sdks/iPhoneOS16.5.sdk"
-          
-          if [ -d "layout/Library" ] && [ ! -d "layout/var/jb/Library" ]; then
-            mkdir -p layout/var/jb
-            mv layout/Library layout/var/jb/
-          fi
+          mkdir -p Payload
+          cp -R build_data/Build/Products/Release-iphoneos/WQPoster.app Payload/
+          ldid -S Payload/WQPoster.app/WQPoster
+          zip -r WQPoster.ipa Payload
+          ls -lh WQPoster.ipa
 
-          cat <<EOF > Makefile
-          THEOS_PACKAGE_SCHEME = rootless
-          TARGET := iphone:clang:16.5:15.0
-          ARCHS = arm64 arm64e
-          include \$(THEOS)/makefiles/common.mk
-          TWEAK_NAME = AODOriginal
-          AODOriginal_FILES = Tweak.x
-          AODOriginal_CFLAGS = -fobjc-arc -I.
-          AODOriginal_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore CoreText
-          AODOriginal_LDFLAGS = -F$SDK_PATH/System/Library/PrivateFrameworks -weak_framework BackBoardServices -weak_framework SpringBoardServices
-          include \$(THEOS_MAKE_PATH)/tweak.mk
-          EOF
-
-          make clean package FINALPACKAGE=1 THEOS="$HOME/theos"
-          ls -la packages/
-
-      - name: Upload DEB artifact
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AODOriginal-deb
-          path: packages/*.deb
+          name: WQPoster-ipa
+          path: WQPoster.ipa
